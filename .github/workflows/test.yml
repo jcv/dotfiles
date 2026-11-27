@@ -28,3 +28,5 @@ jobs:
         run: curl -fsSL https://github.com/eza-community/eza/releases/latest/download/eza_x86_64-unknown-linux-gnu.tar.gz | sudo tar -xz -C /usr/local/bin
       - run: eza --version && ls --version 2>/dev/null | head -1 || true
       - run: python3 zsh/eza-ls/test.py
+      # /bin/bash is 3.2 on macOS and 5.x on Ubuntu, so the oldest bash anyone runs is covered.
+      - run: EZA_LS_TEST_SHELL=/bin/bash python3 zsh/eza-ls/test.py bash/eza-ls/eza-ls.bash

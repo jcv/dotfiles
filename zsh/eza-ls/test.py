@@ -1,15 +1,29 @@
 #!/usr/bin/env python3
 """Checks eza-ls against the real ls in a pty, on a fixture directory.
 
-Usage: test.py [path/to/eza-ls.plugin.zsh]. Exits 0 on pass, 1 on a mismatch, 2 if eza or zsh is absent.
+Usage: test.py [path/to/eza-ls.plugin.zsh | path/to/eza-ls.bash]. The file's extension picks the
+shell; EZA_LS_TEST_SHELL names a specific binary (e.g. /bin/bash, macOS's bash 3.2).
+Exits 0 on pass, 1 on a mismatch, 2 if eza or the shell is absent.
 """
 import fcntl, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
 
-if not (shutil.which("eza") and shutil.which("zsh")):
-    print("eza or zsh not found")
-    sys.exit(2)
 here = os.path.dirname(os.path.abspath(__file__))
 fn = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "eza-ls.plugin.zsh"))
+is_bash = fn.endswith(".bash")
+sh = os.environ.get("EZA_LS_TEST_SHELL") or ("bash" if is_bash else "zsh")
+if not (shutil.which("eza") and shutil.which(sh)):
+    print(f"eza or {sh} not found")
+    sys.exit(2)
+
+
+def argv(cmd, alias=True):
+    """The shell command line that sources the plugin and runs cmd, optionally after `alias ls=eza`."""
+    pre = "alias ls=eza\n" if alias else ""
+    if is_bash:
+        # Non-interactive bash ignores aliases unless asked, which would hide a surviving alias.
+        return [sh, "--norc", "--noprofile", "-c", f"shopt -s expand_aliases\n{pre}source {fn}\n{cmd}"]
+    return [sh, "-f", "-c", f"{pre}source {fn}\n{cmd}"]
+
 d = tempfile.mkdtemp()
 
 now = time.time()
@@ -28,7 +42,7 @@ def run(cmd, limit=5):
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(d)
-        os.execvpe("zsh", ["zsh", "-f", "-c", f"alias ls=eza; source {fn}\n{cmd}"], env)
+        os.execvpe(sh, argv(cmd), env)
     out, end = b"", time.time() + limit
     while time.time() < end:
         if select.select([fd], [], [], 0.1)[0]:
@@ -65,7 +79,7 @@ if "mid" not in run("ls --tree")[1] or run("ls --tree")[0]:
     bad.append("ls --tree did not reach eza")
 if run("ls nope")[0] == 0:
     bad.append("a missing file reported success")
-p = subprocess.run(["zsh", "-f", "-c", f"alias ls=eza; source {fn}\nls -t"], cwd=d, env=env,
+p = subprocess.run(argv("ls -t"), cwd=d, env=env,
                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
 if p.stdout.split() != ["sub", "new", "mid", "old"]:
     bad.append(f"non-terminal ls -t: {p.stdout!r} {p.stderr!r}")
@@ -82,7 +96,7 @@ def has_icons(cmd, **extra):
         # eza's --icons=auto draws nothing in a terminal that reports no size, as a bare pty does.
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         os.chdir(d)
-        os.execvpe("zsh", ["zsh", "-f", "-c", f"source {fn}\n{cmd}"], env)
+        os.execvpe(sh, argv(cmd, alias=False), env)
     out = b""
     while select.select([fd], [], [], 2)[0]:
         try:
@@ -114,4 +128,4 @@ shutil.rmtree(d)
 if bad:
     print("\n".join(bad))
     sys.exit(1)
-print("eza-ls: all checks pass")
+print(f"eza-ls ({os.path.basename(fn)} under {sh}): all checks pass")

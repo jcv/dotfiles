@@ -45,6 +45,8 @@ Hyperlinks are on. eza 0.18 takes `--hyperlink` as a plain switch, while later r
 
 ## Install
 
+For bash, use [`bash/eza-ls`](../../bash/eza-ls) instead.
+
 Requires zsh and eza 0.18.2 or later (the version Ubuntu 24.04 ships). Tested on macOS (BSD `ls`) and Linux (GNU `ls`).
 
 antidote:
