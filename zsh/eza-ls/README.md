@@ -41,11 +41,11 @@ Your own eza aliases can follow the same decision:
 alias ll='eza -l "$(eza_ls_icons_flag)"'
 ```
 
-Hyperlinks are on with `--hyperlink=auto`. The explicit `=auto` (and `=never` for icons) matters: eza 0.23.5 takes a following path as the value of a bare `--icons` or `--hyperlink`.
+Hyperlinks are on. eza 0.18 takes `--hyperlink` as a plain switch, while later releases need `--hyperlink=auto`, so the plugin checks once which form the installed eza accepts. The explicit `=auto` matters in current releases: eza 0.23.5 takes a following path as the value of a bare `--icons` or `--hyperlink`.
 
 ## Install
 
-Requires zsh and eza.
+Requires zsh and eza 0.18.2 or later (the version Ubuntu 24.04 ships). Tested on macOS (BSD `ls`) and Linux (GNU `ls`).
 
 antidote:
 
@@ -73,4 +73,4 @@ The plugin removes any existing `ls` alias when it loads. `command ls` always re
 python3 zsh/eza-ls/test.py
 ```
 
-It creates a fixture directory, runs both the wrapper and the real `ls` in a pseudo-terminal, and compares the results: sort order, reversal, hidden files, `--`, fall-through flags, eza long options, non-terminal use, and when icons are drawn. CI runs it weekly against the latest eza release, so a change in eza's flags shows up as a failing build.
+It creates a fixture directory, runs both the wrapper and the real `ls` in a pseudo-terminal, and compares the results: sort order, reversal, hidden files, `--`, fall-through flags, eza long options, non-terminal use, and when icons are drawn. CI runs it weekly on macOS with Homebrew's eza and on Ubuntu with both the latest eza release and Ubuntu's packaged 0.18.2, so a change in eza's flags shows up as a failing build.

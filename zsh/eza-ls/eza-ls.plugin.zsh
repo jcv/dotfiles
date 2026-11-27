@@ -13,6 +13,13 @@ _eza_ls_icons() {
          && REPLY=--icons=auto || REPLY=--icons=never ;;
   esac
 }
+# eza 0.18 has --hyperlink as a plain switch and rejects =auto; later releases need =auto, since a
+# bare --hyperlink there takes a following path as its value. Probed once, on first use.
+_eza_ls_hyperlink() {
+  (( ${+_eza_ls_hl} )) && return
+  typeset -g _eza_ls_hl=--hyperlink=auto
+  command eza --hyperlink=auto -d / >/dev/null 2>&1 || _eza_ls_hl=--hyperlink
+}
 # For your own eza aliases: alias ll='eza -l "$(eza_ls_icons_flag)"'
 eza_ls_icons_flag() { local REPLY; _eza_ls_icons; print -r -- $REPLY }
 
@@ -23,12 +30,13 @@ ls() {
   local -a files
   local arg c sort="" rev=0 end=0 REPLY
   _eza_ls_icons
+  _eza_ls_hyperlink
   for arg in "$@"; do
     if (( end )) || [[ $arg != -?* ]]; then files+=("$arg"); continue; fi
     case $arg in
       --)  end=1; continue ;;
       # A long option means the whole command is eza syntax.
-      --*) command eza $REPLY --hyperlink=auto "$@"; return ;;
+      --*) command eza $REPLY $_eza_ls_hl "$@"; return ;;
     esac
     for c in ${(s::)arg#-}; do
       case $c in
@@ -46,6 +54,6 @@ ls() {
   # eza sorts time and size ascending, ls descending.
   [[ -n $sort ]] && { opts+=(--sort=$sort); (( rev = !rev )) }
   (( rev )) && opts+=(--reverse)
-  # =auto/=never is required: eza 0.23.5 takes a following path as the value of a bare --icons/--hyperlink.
-  command eza $REPLY --hyperlink=auto "${opts[@]}" -- "${files[@]}"
+  # =auto/=never is required: eza 0.23.5 takes a following path as the value of a bare --icons.
+  command eza $REPLY $_eza_ls_hl "${opts[@]}" -- "${files[@]}"
 }
