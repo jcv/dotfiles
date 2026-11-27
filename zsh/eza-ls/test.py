@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Checks eza-ls against the real ls in a pty, on a fixture directory.
+
+Usage: test.py [path/to/eza-ls.plugin.zsh]. Exits 0 on pass, 1 on a mismatch, 2 if eza or zsh is absent.
+"""
+import os, pty, re, select, shutil, subprocess, sys, tempfile, time
+
+if not (shutil.which("eza") and shutil.which("zsh")):
+    print("eza or zsh not found")
+    sys.exit(2)
+here = os.path.dirname(os.path.abspath(__file__))
+fn = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "eza-ls.plugin.zsh"))
+d = tempfile.mkdtemp()
+
+now = time.time()
+os.mkdir(f"{d}/sub")
+for name, size, age in (("old", 2, 300), ("mid", 5000, 200), ("new", 40, 100), (".hid", 1, 250), ("sub/x", 1, 50)):
+    with open(f"{d}/{name}", "w") as f:
+        f.write("x" * size)
+    os.utime(f"{d}/{name}", (now - age, now - age))
+os.utime(f"{d}/sub", (now - 10, now - 10))
+env = {k: v for k, v in os.environ.items() if not k.startswith(("EZA_", "LS"))}
+env.update(TERM="xterm-256color", LANG="en_US.UTF-8")
+
+
+def run(cmd, limit=5):
+    # A pre-existing `alias ls=eza` must not survive sourcing the plugin.
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.chdir(d)
+        os.execvpe("zsh", ["zsh", "-f", "-c", f"alias ls=eza; source {fn}\n{cmd}"], env)
+    out, end = b"", time.time() + limit
+    while time.time() < end:
+        if select.select([fd], [], [], 0.1)[0]:
+            try:
+                x = os.read(fd, 65536)
+            except OSError:
+                break
+            if not x:
+                break
+            out += x
+    else:
+        os.kill(pid, 9)
+    rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    os.close(fd)
+    t = re.sub(r"\x1b\]8;;.*?\x1b\\|\x1b\[[0-9;]*m", "", out.decode(errors="replace"))
+    # Drop icon glyphs (Private Use Area) so eza and ls output compare as plain names.
+    return rc, re.sub(r"[-\U000f0000-\U0010ffff]", "", t).split()
+
+
+bad = []
+for flags in ("", "-t", "-tr", "-S", "-Sr", "-r", "-A", "-aA", "-t -- old new"):
+    want = run("command ls -1 " + flags.replace("-aA", "-A"))[1]
+    got = run("ls " + flags)
+    if got != (0, want):
+        bad.append(f"ls {flags}: {got}, want {want}")
+for cmd, want in (("ls sub", ["x"]), ("ls -F sub", ["x"]), ("ls -h sub", ["x"]), ("ls --sort size old new", ["old", "new"])):
+    got = run(cmd)
+    if got != (0, want):
+        bad.append(f"{cmd}: {got}, want {want}")
+for flags in ("-s", "-p", "-C", "-lT old", "-lL old", "-ls old"):
+    if (got := run("ls " + flags)) != (want := run("command ls " + flags)):
+        bad.append(f"ls {flags} is not the real ls: {got}, want {want}")
+if "mid" not in run("ls --tree")[1] or run("ls --tree")[0]:
+    bad.append("ls --tree did not reach eza")
+if run("ls nope")[0] == 0:
+    bad.append("a missing file reported success")
+p = subprocess.run(["zsh", "-f", "-c", f"alias ls=eza; source {fn}\nls -t"], cwd=d, env=env,
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
+if p.stdout.split() != ["sub", "new", "mid", "old"]:
+    bad.append(f"non-terminal ls -t: {p.stdout!r} {p.stderr!r}")
+shutil.rmtree(d)
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+print("eza-ls: all checks pass")

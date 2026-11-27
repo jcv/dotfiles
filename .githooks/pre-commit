@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Blocks a commit whose staged files match a denylist of extended regexes (one per line, # comments).
+# The list lives outside this public repo; point at it with: git config dotfiles.denylist <path>
+set -uo pipefail
+list=$(git config dotfiles.denylist) || { echo "pre-commit: dotfiles.denylist is not set; refusing to commit unchecked" >&2; exit 1; }
+list="${list/#\~/$HOME}"
+[ -r "$list" ] || { echo "pre-commit: denylist $list is unreadable" >&2; exit 1; }
+pats=$(grep -vE '^(#|$)' "$list")
+fail=0
+while IFS= read -r -d '' f; do
+  if git show ":$f" | grep -nIiE -f <(printf '%s\n' "$pats") >/dev/null; then
+    echo "pre-commit: $f matches the denylist" >&2
+    fail=1
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+exit $fail
