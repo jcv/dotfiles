@@ -3,7 +3,7 @@
 
 Usage: test.py [path/to/eza-ls.plugin.zsh]. Exits 0 on pass, 1 on a mismatch, 2 if eza or zsh is absent.
 """
-import os, pty, re, select, shutil, subprocess, sys, tempfile, time
+import fcntl, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
 
 if not (shutil.which("eza") and shutil.which("zsh")):
     print("eza or zsh not found")
@@ -69,6 +69,47 @@ p = subprocess.run(["zsh", "-f", "-c", f"alias ls=eza; source {fn}\nls -t"], cwd
                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
 if p.stdout.split() != ["sub", "new", "mid", "old"]:
     bad.append(f"non-terminal ls -t: {p.stdout!r} {p.stderr!r}")
+
+
+def has_icons(cmd, **extra):
+    """True if `cmd` drew any Private Use Area glyph (an eza icon) in a pty under the given env."""
+    saved = dict(env)
+    env.pop("TERM_PROGRAM", None)
+    env.pop("EZA_LS_ICONS", None)
+    env.update(extra)
+    pid, fd = pty.fork()
+    if pid == 0:
+        # eza's --icons=auto draws nothing in a terminal that reports no size, as a bare pty does.
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        os.chdir(d)
+        os.execvpe("zsh", ["zsh", "-f", "-c", f"source {fn}\n{cmd}"], env)
+    out = b""
+    while select.select([fd], [], [], 2)[0]:
+        try:
+            x = os.read(fd, 65536)
+        except OSError:
+            break
+        if not x:
+            break
+        out += x
+    os.waitpid(pid, 0)
+    os.close(fd)
+    env.clear()
+    env.update(saved)
+    return bool(re.search(r"[-\U000f0000-\U0010ffff]", out.decode(errors="replace")))
+
+
+# Icons only where the terminal can draw them: Ghostty, or an explicit override.
+for cmd in ("ls", "ls -l", 'eza "$(eza_ls_icons_flag)"'):
+    for extra, want in (
+        ({"TERM": "xterm-256color"}, False),
+        ({"TERM": "xterm-ghostty"}, True),
+        ({"TERM": "xterm-256color", "TERM_PROGRAM": "ghostty"}, True),
+        ({"TERM": "xterm-256color", "EZA_LS_ICONS": "always"}, True),
+        ({"TERM": "xterm-ghostty", "EZA_LS_ICONS": "never"}, False),
+    ):
+        if has_icons(cmd, **extra) != want:
+            bad.append(f"{cmd} with {extra}: icons {'missing' if want else 'drawn'}")
 shutil.rmtree(d)
 if bad:
     print("\n".join(bad))

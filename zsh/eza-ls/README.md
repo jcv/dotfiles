@@ -21,7 +21,27 @@ The usual `alias ls=eza` breaks familiar commands, because eza gives several ls 
 
 eza sorts time and size ascending where ls sorts them descending, so eza-ls flips the direction to match ls. Combined flags work (`-ltr`, `-laS`). `--` ends option parsing as usual.
 
-Icons and hyperlinks are on with `=auto`, which turns them off when output isn't a terminal. The explicit `=auto` matters: eza 0.23.5 takes a following path as the value of a bare `--icons` or `--hyperlink`.
+## Icons
+
+eza's icons are [Nerd Font](https://www.nerdfonts.com/) glyphs. A terminal whose font lacks them prints empty boxes, which is common over SSH from a phone or a second terminal app. eza-ls turns icons on only in [Ghostty](https://ghostty.org/), which bundles the glyphs (detected from `TERM_PROGRAM=ghostty`, or `TERM=xterm-ghostty` over SSH), and off everywhere else.
+
+Override with `EZA_LS_ICONS`:
+
+| Value | Effect |
+|---|---|
+| unset | icons in Ghostty only |
+| `always` | icons in any terminal (use when your font is a Nerd Font) |
+| `never` | no icons |
+
+Icons stay off when output isn't a terminal, whatever the setting. A `--icons` option you pass yourself wins over the plugin's choice.
+
+Your own eza aliases can follow the same decision:
+
+```zsh
+alias ll='eza -l "$(eza_ls_icons_flag)"'
+```
+
+Hyperlinks are on with `--hyperlink=auto`. The explicit `=auto` (and `=never` for icons) matters: eza 0.23.5 takes a following path as the value of a bare `--icons` or `--hyperlink`.
 
 ## Install
 
@@ -53,4 +73,4 @@ The plugin removes any existing `ls` alias when it loads. `command ls` always re
 python3 zsh/eza-ls/test.py
 ```
 
-It creates a fixture directory, runs both the wrapper and the real `ls` in a pseudo-terminal, and compares the results: sort order, reversal, hidden files, `--`, fall-through flags, eza long options, and non-terminal use. CI runs it weekly against the latest eza release, so a change in eza's flags shows up as a failing build.
+It creates a fixture directory, runs both the wrapper and the real `ls` in a pseudo-terminal, and compares the results: sort order, reversal, hidden files, `--`, fall-through flags, eza long options, non-terminal use, and when icons are drawn. CI runs it weekly against the latest eza release, so a change in eza's flags shows up as a failing build.

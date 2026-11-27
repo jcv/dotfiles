@@ -1,18 +1,34 @@
 # eza with ls flag semantics. eza gives several ls flags other meanings (-t, -s, -T, -L), so only
 # flags that map cleanly are translated and anything else goes to the real ls.
 unalias ls 2>/dev/null
+
+# Icons are Nerd Font glyphs, which only some terminals can draw; elsewhere they print as empty
+# boxes. Ghostty can (it bundles the glyphs), so icons are on there and off elsewhere.
+# EZA_LS_ICONS=always or never overrides. "always" still passes =auto, so pipes stay plain.
+_eza_ls_icons() {
+  case ${EZA_LS_ICONS:-} in
+    always) REPLY=--icons=auto ;;
+    never)  REPLY=--icons=never ;;
+    *) [[ ${TERM_PROGRAM:-} == ghostty || ${TERM:-} == xterm-ghostty ]] \
+         && REPLY=--icons=auto || REPLY=--icons=never ;;
+  esac
+}
+# For your own eza aliases: alias ll='eza -l "$(eza_ls_icons_flag)"'
+eza_ls_icons_flag() { local REPLY; _eza_ls_icons; print -r -- $REPLY }
+
 ls() {
   # With stdin off a terminal, eza reads its file list from stdin.
   [[ -t 0 && -t 1 ]] || { command ls "$@"; return }
   local -aU opts
   local -a files
-  local arg c sort="" rev=0 end=0
+  local arg c sort="" rev=0 end=0 REPLY
+  _eza_ls_icons
   for arg in "$@"; do
     if (( end )) || [[ $arg != -?* ]]; then files+=("$arg"); continue; fi
     case $arg in
       --)  end=1; continue ;;
       # A long option means the whole command is eza syntax.
-      --*) command eza --icons=auto --hyperlink=auto "$@"; return ;;
+      --*) command eza $REPLY --hyperlink=auto "$@"; return ;;
     esac
     for c in ${(s::)arg#-}; do
       case $c in
@@ -30,6 +46,6 @@ ls() {
   # eza sorts time and size ascending, ls descending.
   [[ -n $sort ]] && { opts+=(--sort=$sort); (( rev = !rev )) }
   (( rev )) && opts+=(--reverse)
-  # =auto is required: eza 0.23.5 takes a following path as the value of a bare --icons/--hyperlink.
-  command eza --icons=auto --hyperlink=auto "${opts[@]}" -- "${files[@]}"
+  # =auto/=never is required: eza 0.23.5 takes a following path as the value of a bare --icons/--hyperlink.
+  command eza $REPLY --hyperlink=auto "${opts[@]}" -- "${files[@]}"
 }
