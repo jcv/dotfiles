@@ -30,3 +30,11 @@ jobs:
       - run: python3 zsh/eza-ls/test.py
       # /bin/bash is 3.2 on macOS and 5.x on Ubuntu, so the oldest bash anyone runs is covered.
       - run: EZA_LS_TEST_SHELL=/bin/bash python3 zsh/eza-ls/test.py bash/eza-ls/eza-ls.bash
+  spotlight-exclude:
+    name: spotlight-exclude (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers && zsh --version
+      # The test uses a list file of its own: no sudo, and the runner's Spotlight is not touched.
+      - run: zsh zsh/spotlight-exclude/test.zsh

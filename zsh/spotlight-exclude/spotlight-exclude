@@ -1,0 +1,234 @@
+#!/bin/zsh
+# spotlight-exclude: manage the Spotlight privacy list of the startup disk from a terminal.
+#
+#   spotlight-exclude [-n] FOLDER ...     exclude folders; relative paths and symlinks resolve
+#   spotlight-exclude --list              print the list, one folder per line
+#   spotlight-exclude [-n] --merge FILE   make this Mac's list and FILE both hold the union
+#   spotlight-exclude --never             print the folders it refuses to exclude
+#
+# -n previews and changes nothing. Exit: 0 done, 1 refused or failed, 64 usage.
+# Uses only what ships with macOS. https://github.com/jcv/dotfiles/tree/main/zsh/spotlight-exclude
+emulate -R zsh
+setopt extended_glob no_unset
+
+LIVE=/System/Volumes/Data/.Spotlight-V100/VolumeConfiguration.plist
+# SPOTLIGHT_EXCLUDE_PLIST points the command at a list file of your own, for tests: it is read and
+# written without sudo and Spotlight is left alone.
+PLIST=${SPOTLIGHT_EXCLUDE_PLIST:-$LIVE}
+[[ $PLIST == $LIVE ]] && live=1 || live=0
+home=${HOME:A}
+startup=$(stat -f %d /System/Volumes/Data)
+
+# Excluding any of these breaks app launching or the search built into macOS, or hides the whole
+# disk or home folder. Only the folder itself is barred: ~/Library/Caches is fine.
+NEVER=(/ /Users $home /Applications $home/Applications $home/Library /System /Library /usr)
+
+snap=
+trap '[[ -n $snap ]] && rm -f "$snap"' EXIT
+
+die() { print -ru2 -- "spotlight-exclude: $*"; exit 1 }
+usage() {
+  print -ru2 -- "usage: spotlight-exclude [-n] FOLDER ...
+       spotlight-exclude --list
+       spotlight-exclude [-n] --merge FILE
+       spotlight-exclude --never"
+  exit ${1:-64}
+}
+as_root() { if (( live )); then sudo "$@"; else "$@"; fi }
+tilde() { if [[ $1 == "$home"/* ]]; then print -r -- "~/${1#$home/}"; else print -r -- "$1"; fi }
+
+# Fills the array `current` from the list. The list is readable only by root, so one privileged
+# read takes a copy and plutil works on that.
+read_list() {
+  local n i
+  [[ -n $snap ]] || snap=$(mktemp) || die "could not make a temporary file"
+  as_root cat "$PLIST" > "$snap" || die "could not read $PLIST"
+  plutil -lint -s "$snap" || die "$PLIST is not a property list"
+  current=()
+  n=$(plutil -extract Exclusions raw -o - "$snap" 2>/dev/null) || n=0
+  for (( i = 0; i < n; i++ )); do
+    current+=("$(plutil -extract Exclusions.$i raw -o - "$snap")")
+  done
+}
+
+# Sets REPLY to the entry that already excludes $1 and returns 0, or returns 1.
+covering() {
+  local e
+  for e in "${current[@]}"; do
+    if [[ $1 == "$e" || $e == / || $1 == "$e"/* ]]; then REPLY=$e; return 0; fi
+  done
+  return 1
+}
+
+# mds reads the list only when it starts, and macOS refuses launchctl kickstart for it under
+# System Integrity Protection. Killing it works: launchd starts a new one within seconds.
+restart_mds() {
+  local old new= i
+  old=$(pgrep -x mds)
+  if [[ -z $old ]]; then
+    print -r -- "mds is not running; the list takes effect when it next starts"
+    return
+  fi
+  sudo killall mds || die "the list is written, but mds could not be restarted; it takes effect at the next restart"
+  for (( i = 0; i < 30; i++ )); do
+    sleep 1
+    new=$(pgrep -x mds)
+    [[ -n $new && $new != $old ]] && break
+  done
+  [[ -n $new && $new != $old ]] || die "mds did not come back within 30 seconds"
+  sleep 3
+}
+
+# Replaces the list with the folders given, restarts mds, and confirms by reading the list back.
+write_list() {
+  local -a want
+  local p q json='['
+  want=(${(f)"$(print -rl -- "$@" | LC_ALL=C sort -u)"})
+  for p in "${want[@]}"; do
+    q=${p//\\/\\\\}
+    q=${q//\"/\\\"}
+    json+="\"$q\","
+  done
+  json="${json%,}]"
+  if (( live )); then
+    local dir="$home/Library/Application Support/spotlight-exclude"
+    mkdir -p "$dir" && cp "$snap" "$dir/before-$(date +%Y%m%d-%H%M%S).plist" ||
+      die "could not save a copy of the current list; nothing was changed"
+  fi
+  as_root plutil -replace Exclusions -json "$json" "$PLIST" || die "could not write $PLIST"
+  (( live )) && restart_mds
+  read_list
+  for p in "${want[@]}"; do
+    (( ${current[(Ie)$p]} )) || die "$p is missing from the list read back after the restart"
+  done
+}
+
+dry=0 mode=add file=
+while (( $# )); do
+  case $1 in
+    -n|--dry-run) dry=1 ;;
+    --list) mode=list ;;
+    --never) mode=never ;;
+    --merge) (( $# >= 2 )) || usage; mode=merge file=$2; shift ;;
+    -h|--help) usage 0 ;;
+    --) shift; break ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+  shift
+done
+
+typeset -a current add to_mac to_file entries
+bad=0
+
+case $mode in
+never)
+  (( $# == 0 )) || usage
+  print -rl -- "${NEVER[@]}"
+  ;;
+
+list)
+  (( $# == 0 )) || usage
+  read_list
+  (( ${#current} )) && print -rl -- "${current[@]}"
+  ;;
+
+add)
+  (( $# )) || usage
+  read_list
+  for arg in "$@"; do
+    p=${arg:A}
+    if [[ ! -d $p ]]; then print -r -- "$arg: not a folder"; bad=1; continue; fi
+    p=${p#/System/Volumes/Data}
+    [[ -z $p ]] && p=/
+    if (( ${NEVER[(Ie)$p]} )); then
+      print -r -- "$p: never excluded (it would break app launching or macOS search, or is too broad)"
+      bad=1; continue
+    fi
+    if [[ $(stat -f %d "$p") != $startup ]]; then
+      print -r -- "$p: not on the startup disk; that volume keeps its own Spotlight list"
+      bad=1; continue
+    fi
+    if covering "$p"; then
+      if [[ $REPLY == $p ]]; then print -r -- "$p: already excluded"
+      else print -r -- "$p: already covered by $REPLY"; fi
+    elif (( ! ${add[(Ie)$p]} )); then
+      add+=("$p")
+    fi
+  done
+  if (( bad )); then print -r -- "Nothing was changed."; exit 1; fi
+  (( ${#add} )) || exit 0
+  if (( dry )); then
+    for p in "${add[@]}"; do print -r -- "would add $p"; done
+    exit 0
+  fi
+  write_list "${current[@]}" "${add[@]}"
+  for p in "${add[@]}"; do print -r -- "excluded $p"; done
+  ;;
+
+merge)
+  (( $# == 0 )) || usage
+  read_list
+  for p in "${current[@]}"; do
+    if (( ${NEVER[(Ie)$p]} )); then
+      print -r -- "this Mac's list holds $p, which should never be excluded; remove it in System Settings"
+      bad=1
+    fi
+  done
+  if [[ -e $file ]]; then
+    [[ -f $file && -r $file ]] || die "$file is not a readable file"
+    n=0
+    while IFS= read -r line || [[ -n $line ]]; do
+      (( n++ ))
+      line=${${line##[[:space:]]#}%%[[:space:]]#}
+      [[ -z $line || $line == \#* ]] && continue
+      case $line in
+        '~/'?*) p=$home/${line#\~/} ;;
+        /*) p=$line ;;
+        *) print -r -- "$file line $n: not an absolute or ~/ path: $line"; bad=1; continue ;;
+      esac
+      [[ $p == / ]] || p=${p%/}
+      if (( ${NEVER[(Ie)$p]} )); then
+        print -r -- "$file line $n: $line should never be excluded"; bad=1; continue
+      fi
+      # Another Mac's entry can point off the startup disk here. That is this Mac's business
+      # alone, so the entry is passed over and the merge goes on.
+      if [[ $p == /Volumes/* || ( -e $p && $(stat -f %d "$p") != $startup ) ]]; then
+        print -r -- "skipped $line: not on the startup disk of this Mac"
+        continue
+      fi
+      (( ${entries[(Ie)$p]} )) || entries+=("$p")
+    done < "$file"
+  fi
+  if (( bad )); then print -r -- "Nothing was changed."; exit 1; fi
+
+  for p in "${entries[@]}"; do (( ${current[(Ie)$p]} )) || to_mac+=("$p"); done
+  for p in "${current[@]}"; do (( ${entries[(Ie)$p]} )) || to_file+=("$p"); done
+  if (( ! ${#to_mac} && ! ${#to_file} )); then
+    print -r -- "already in step: ${#current} folders"
+    exit 0
+  fi
+  if (( dry )); then
+    for p in "${to_mac[@]}"; do print -r -- "would add to this Mac: $p"; done
+    for p in "${to_file[@]}"; do print -r -- "would add to $file: $(tilde "$p")"; done
+    exit 0
+  fi
+  if (( ${#to_file} )); then
+    if [[ ! -e $file ]]; then
+      print -r -- "# Spotlight privacy list, kept in step by spotlight-exclude --merge. One folder per line." > "$file" ||
+        die "could not create $file"
+    elif [[ -s $file && -n $(tail -c 1 "$file") ]]; then
+      print >> "$file"
+    fi
+    for p in "${to_file[@]}"; do
+      print -r -- "$(tilde "$p")" >> "$file" || die "could not write $file"
+      print -r -- "$file gained $(tilde "$p")"
+    done
+  fi
+  if (( ${#to_mac} )); then
+    write_list "${current[@]}" "${to_mac[@]}"
+    for p in "${to_mac[@]}"; do print -r -- "this Mac gained $p"; done
+  fi
+  ;;
+esac
+exit 0
