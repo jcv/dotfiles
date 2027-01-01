@@ -37,6 +37,25 @@ usage() {
 as_root() { if (( live )); then sudo "$@"; else "$@"; fi }
 tilde() { if [[ $1 == "$home"/* ]]; then print -r -- "~/${1#$home/}"; else print -r -- "$1"; fi }
 
+# Sets REPLY to the one spelling of $1 that the list uses: absolute, with ., .. and symlinks
+# resolved, and without the /System/Volumes/Data prefix. Works for a folder that does not exist.
+canon() {
+  REPLY=${1:A}
+  [[ $REPLY == /System/Volumes/Data(|/*) ]] && REPLY=${REPLY#/System/Volumes/Data}
+  [[ -z $REPLY ]] && REPLY=/
+  return 0
+}
+
+# True when $1 is one of the NEVER folders: by name, or for a folder that exists by identity, which
+# catches a spelling that differs only in case.
+barred() {
+  local b
+  (( ${NEVER[(Ie)$1]} )) && return 0
+  [[ -e $1 ]] || return 1
+  for b in "${NEVER[@]}"; do [[ $1 -ef $b ]] && return 0; done
+  return 1
+}
+
 # Fills the array `current` from the list. The list is readable only by root, so one privileged
 # read takes a copy and plutil works on that.
 read_list() {
@@ -82,8 +101,8 @@ restart_mds() {
 # Replaces the list with the folders given, restarts mds, and confirms by reading the list back.
 write_list() {
   local -a want
-  local p q json='['
-  want=(${(f)"$(print -rl -- "$@" | LC_ALL=C sort -u)"})
+  local p q json='[' LC_ALL=C
+  want=("${(@ou)argv}")
   for p in "${want[@]}"; do
     q=${p//\\/\\\\}
     q=${q//\"/\\\"}
@@ -137,11 +156,14 @@ add)
   (( $# )) || usage
   read_list
   for arg in "$@"; do
-    p=${arg:A}
+    canon "$arg"; p=$REPLY
+    # The list is handled one folder per line, so a name with a newline or other control
+    # character could be read back as a different folder.
+    if [[ $arg == *[[:cntrl:]]* || $p == *[[:cntrl:]]* ]]; then
+      print -r -- "${(q)arg}: control characters in a path are not supported"; bad=1; continue
+    fi
     if [[ ! -d $p ]]; then print -r -- "$arg: not a folder"; bad=1; continue; fi
-    p=${p#/System/Volumes/Data}
-    [[ -z $p ]] && p=/
-    if (( ${NEVER[(Ie)$p]} )); then
+    if barred "$p"; then
       print -r -- "$p: never excluded (it would break app launching or macOS search, or is too broad)"
       bad=1; continue
     fi
@@ -170,7 +192,7 @@ merge)
   (( $# == 0 )) || usage
   read_list
   for p in "${current[@]}"; do
-    if (( ${NEVER[(Ie)$p]} )); then
+    if barred "$p"; then
       print -r -- "this Mac's list holds $p, which should never be excluded; remove it in System Settings"
       bad=1
     fi
@@ -182,13 +204,16 @@ merge)
       (( n++ ))
       line=${${line##[[:space:]]#}%%[[:space:]]#}
       [[ -z $line || $line == \#* ]] && continue
+      if [[ $line == *[[:cntrl:]]* ]]; then
+        print -r -- "$file line $n: control characters in a path are not supported"; bad=1; continue
+      fi
       case $line in
         '~/'?*) p=$home/${line#\~/} ;;
         /*) p=$line ;;
         *) print -r -- "$file line $n: not an absolute or ~/ path: $line"; bad=1; continue ;;
       esac
-      [[ $p == / ]] || p=${p%/}
-      if (( ${NEVER[(Ie)$p]} )); then
+      canon "$p"; p=$REPLY
+      if barred "$p"; then
         print -r -- "$file line $n: $line should never be excluded"; bad=1; continue
       fi
       # Another Mac's entry can point off the startup disk here. That is this Mac's business

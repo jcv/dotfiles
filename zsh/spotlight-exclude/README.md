@@ -38,8 +38,9 @@ A folder that is already excluded, or sits inside an excluded one, is reported a
 | `/`, `/Users`, your home folder | that switches Spotlight off for nearly everything |
 | a folder on another volume | each volume keeps its own list; see below |
 | a file, or a path that does not exist | the privacy list holds folders |
+| a name containing a newline or other control character | the list is handled one folder per line |
 
-Only the folder itself is barred. A folder inside one, such as `~/Library/Caches`, is fine. If any argument is refused, nothing is changed. `spotlight-exclude --never` prints the barred folders.
+Only the folder itself is barred, under any spelling of it: a symlink, `..`, or different letter case. A folder inside one, such as `~/Library/Caches`, is fine. If any argument is refused, nothing is changed. `spotlight-exclude --never` prints the barred folders.
 
 ### One list for several Macs
 
@@ -82,7 +83,7 @@ External drives are out of scope. Each volume carries its own list in its own `.
 
 ## Install
 
-Requires macOS and zsh, both of which ship with every Mac, and an account that can use `sudo`. It uses no other tools. Tested on macOS 27.3.
+Requires macOS and zsh, both of which ship with every Mac, and an account that can use `sudo`. It uses no other tools. Used for real on macOS 27.3; CI runs the test suite on GitHub's current macOS runner, macOS 26 at the time of writing.
 
 By hand: copy the one script to a directory on your `PATH`, `~/bin` in this example.
 

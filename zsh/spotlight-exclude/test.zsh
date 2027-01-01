@@ -60,6 +60,12 @@ for barred in / /Users "$HOME" /Applications "$HOME/Library" /System /Library /u
   expect "never exclude $barred"    1 "never excluded"         "$t"     -n "$barred"
 done
 expect "never, by relative path"    1 "never excluded"         "$HOME/Library/Caches" -n ..
+ln -s /Applications "$t/apps"
+expect "never, through a symlink"   1 "never excluded"         "$t"     -n apps
+[[ -e /applications ]] && expect "never, in another case" 1 "never excluded" "$t" -n /applications
+expect "never, with the data volume prefix" 1 "never excluded" "$t"     -n /System/Volumes/Data/Applications
+mkdir -p "$t/nl"$'\n'"/Applications"
+expect "a newline in the name"      1 "control characters"     "$t"     -n "$t/nl"$'\n'"/Applications"
 expect "inside ~/Library is fine"   0 "would add $HOME/Library/Preferences" "$t" -n "$HOME/Library/Preferences"
 expect "no arguments"              64 "usage"                  "$t"
 expect "unknown option"            64 "usage"                  "$t"     --nope
@@ -117,6 +123,18 @@ same "and is not added to the list" "$("$cmd" --list)" "$t/exact"
 
 print -r -- "~/Library" > "$t/bad.txt"
 expect "a barred entry in the file stops the merge" 1 "should never be excluded" "$t" --merge "$t/bad.txt"
+for alias in /Applications/ /Applications/. /Library/../Applications "~/Library/../Library" /System/Volumes/Data/Applications /usr/; do
+  print -r -- "$alias" > "$t/bad.txt"
+  expect "barred in the file as $alias" 1 "should never be excluded" "$t" --merge "$t/bad.txt"
+done
+if [[ -e /applications ]]; then
+  print -r -- "/applications" > "$t/bad.txt"
+  expect "barred in the file in another case" 1 "should never be excluded" "$t" --merge "$t/bad.txt"
+fi
+print -r -- "$t/a"$'\t'"b" > "$t/bad.txt"
+expect "a control character in the file stops the merge" 1 "control characters" "$t" --merge "$t/bad.txt"
+print -r -- "/System/Volumes/Datax/models" > "$t/near.txt"
+expect "a path that only starts like the data volume is kept whole" 0 "would add to this Mac: /System/Volumes/Datax/models" "$t" -n --merge "$t/near.txt"
 print -r -- "relative/path" > "$t/bad.txt"
 expect "a relative entry in the file stops the merge" 1 "not an absolute or ~/ path" "$t" --merge "$t/bad.txt"
 reset /Applications
