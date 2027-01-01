@@ -62,7 +62,7 @@ The file holds one folder per line. Folders under your home are written as `~/..
 /opt/homebrew
 ```
 
-A folder that does not exist on one of your Macs is still added there. Spotlight keeps the entry and applies it once the folder is created. A line that names another volume, or a folder that is a link to another volume on this Mac, is skipped with a note.
+A folder that does not exist on one of your Macs is still added there. Spotlight keeps the entry and applies it once the folder is created. A line that names another volume (`/Volumes/...`) is skipped with a note. Entries from the file are kept as written, so a folder that is a symlink on one Mac has the same entry on all of them.
 
 To stop excluding a folder, remove it in System Settings on each Mac and delete its line from the file. Otherwise the next merge puts it back.
 

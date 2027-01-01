@@ -131,6 +131,12 @@ if [[ -e /applications ]]; then
   print -r -- "/applications" > "$t/bad.txt"
   expect "barred in the file in another case" 1 "should never be excluded" "$t" --merge "$t/bad.txt"
 fi
+print -r -- "$t/apps" > "$t/bad.txt"
+expect "barred in the file through a symlink" 1 "should never be excluded" "$t" --merge "$t/bad.txt"
+print -r -- "$t/link" > "$t/aslink.txt"
+expect "a linked folder in the file is kept as written" 0 "would add to this Mac: $t/link" "$t" -n --merge "$t/aslink.txt"
+print -r -- "$t/a/./b/../c" > "$t/dots.txt"
+expect "dots in a file entry are removed" 0 "would add to this Mac: $t/a/c" "$t" -n --merge "$t/dots.txt"
 print -r -- "$t/a"$'\t'"b" > "$t/bad.txt"
 expect "a control character in the file stops the merge" 1 "control characters" "$t" --merge "$t/bad.txt"
 print -r -- "/System/Volumes/Datax/models" > "$t/near.txt"

@@ -37,10 +37,12 @@ usage() {
 as_root() { if (( live )); then sudo "$@"; else "$@"; fi }
 tilde() { if [[ $1 == "$home"/* ]]; then print -r -- "~/${1#$home/}"; else print -r -- "$1"; fi }
 
-# Sets REPLY to the one spelling of $1 that the list uses: absolute, with ., .. and symlinks
-# resolved, and without the /System/Volumes/Data prefix. Works for a folder that does not exist.
+# Sets REPLY to the one spelling of $1 that the list uses: absolute, with . and .. removed and
+# without the /System/Volumes/Data prefix. Works for a folder that does not exist. "canon real"
+# also resolves symlinks, which is right for a folder named on this Mac. An entry that came from
+# another Mac is kept as written, so a folder that is a link on one Mac reads the same on all.
 canon() {
-  REPLY=${1:A}
+  if [[ $1 == real ]]; then REPLY=${2:A}; else REPLY=${1:a}; fi
   [[ $REPLY == /System/Volumes/Data(|/*) ]] && REPLY=${REPLY#/System/Volumes/Data}
   [[ -z $REPLY ]] && REPLY=/
   return 0
@@ -156,7 +158,7 @@ add)
   (( $# )) || usage
   read_list
   for arg in "$@"; do
-    canon "$arg"; p=$REPLY
+    canon real "$arg"; p=$REPLY
     # The list is handled one folder per line, so a name with a newline or other control
     # character could be read back as a different folder.
     if [[ $arg == *[[:cntrl:]]* || $p == *[[:cntrl:]]* ]]; then
@@ -216,10 +218,10 @@ merge)
       if barred "$p"; then
         print -r -- "$file line $n: $line should never be excluded"; bad=1; continue
       fi
-      # Another Mac's entry can point off the startup disk here. That is this Mac's business
-      # alone, so the entry is passed over and the merge goes on.
-      if [[ $p == /Volumes/* || ( -e $p && $(stat -f %d "$p") != $startup ) ]]; then
-        print -r -- "skipped $line: not on the startup disk of this Mac"
+      # A line naming another volume has no place in the startup disk's list. It is passed over
+      # and the merge goes on.
+      if [[ $p == /Volumes/* ]]; then
+        print -r -- "skipped $line: names another volume, which keeps its own list"
         continue
       fi
       (( ${entries[(Ie)$p]} )) || entries+=("$p")
