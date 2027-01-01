@@ -83,7 +83,7 @@ External drives are out of scope. Each volume carries its own list in its own `.
 
 ## Install
 
-Requires macOS and zsh, both of which ship with every Mac, and an account that can use `sudo`. It uses no other tools. Used for real on macOS 27.3; CI runs the test suite on GitHub's current macOS runner, macOS 26 at the time of writing.
+Requires macOS and zsh, both of which ship with every Mac, an account that can use `sudo`, and Full Disk Access for the terminal app you run it in (System Settings > Privacy & Security > Full Disk Access). Without that access macOS refuses even root with "Operation not permitted", and the command says so. Over SSH the same goes for remote logins, which have their own full disk access switch in the Remote Login settings. It uses no other tools. Used for real on macOS 27.3; CI runs the test suite on GitHub's current macOS runner, macOS 26 at the time of writing.
 
 By hand: copy the one script to a directory on your `PATH`, `~/bin` in this example.
 

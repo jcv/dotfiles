@@ -63,7 +63,12 @@ barred() {
 read_list() {
   local n i
   [[ -n $snap ]] || snap=$(mktemp) || die "could not make a temporary file"
-  as_root cat "$PLIST" > "$snap" || die "could not read $PLIST"
+  if ! as_root cat "$PLIST" > "$snap"; then
+    (( live )) || die "could not read $PLIST"
+    # macOS keeps .Spotlight-V100 from every process, root included, unless the app it runs in
+    # has Full Disk Access.
+    die "could not read the Spotlight list. Either sudo was refused, or the app this runs in (your terminal, or sshd for a remote login) lacks Full Disk Access: System Settings > Privacy & Security > Full Disk Access"
+  fi
   plutil -lint -s "$snap" || die "$PLIST is not a property list"
   current=()
   n=$(plutil -extract Exclusions raw -o - "$snap" 2>/dev/null) || n=0
